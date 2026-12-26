@@ -1,0 +1,1263 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>運行情報設定盤 - 高根鉄道（発着番線自動割当対応）</title>
+<meta name="claude:search" content="高根鉄道の編成ごとの設定（高根港線・東支線、車種、種別、始発・終着駅、運転開始時刻、往復回数、途中種別変更）から、列車番号・牽引定数・速度種別・確定番線付きの時刻表を文字で自動生成し、コピーできるツール。ダーク／ホワイトモード切替対応。">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@400;500;700;900&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+:root{
+ --bg:#05080f;--panel:#0b1220;--line:#16243d;--blue:#2f6bff;--sky:#7fd4ff;--ice:#d9f1ff;--mute:#8aa0bd;
+ --field:#000;--pre-bg:#000;--man-text:#c4d6ea;--tab-active-bg:#2f6bff;--tab-active-text:#fff;
+ color-scheme:dark;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)
+}
+body.light{
+ --bg:#f2f6fb;--panel:#ffffff;--line:#cddae9;--blue:#1d5be0;--sky:#0f4c9a;--ice:#142238;--mute:#566a82;
+ --field:#f8fbff;--pre-bg:#f8fbff;--man-text:#23354d;--tab-active-bg:#1d5be0;--tab-active-text:#ffffff;
+ color-scheme:light;
+}
+*,*::before,*::after{box-sizing:inherit}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ice);font-family:"Zen Maru Gothic","Hiragino Maru Gothic ProN","Yu Gothic Medium","Meiryo",sans-serif;line-height:1.7;transition:background .2s,color .2s}
+.wrap{max-width:980px;margin:0 auto;padding:24px 18px 60px}
+h1{font-size:26px;margin:0 0 12px;border-left:6px solid var(--blue);padding-left:12px}
+.title-sub{margin:-6px 0 14px;padding-left:18px;font-size:13px;color:var(--mute);letter-spacing:0.03em}
+.clock-bar{display:flex;justify-content:flex-end;align-items:center;gap:8px;margin:0 0 10px;font-size:14px;color:var(--sky);font-family:ui-monospace,"MS Gothic","Osaka-Mono",Menlo,Consolas,monospace}
+.clock-bar .clk-label{font-family:"Zen Maru Gothic",sans-serif;font-size:12px;color:var(--mute)}
+.clock-bar .clk-val{background:var(--panel);border:1px solid var(--line);padding:3px 10px;border-radius:4px;font-weight:700;letter-spacing:0.05em}
+.nav-tabs{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 18px;border-bottom:2px solid var(--line);padding-bottom:10px}
+.nav-tab{background:var(--panel);color:var(--sky);border:1px solid var(--line);padding:8px 16px;border-radius:4px;font:700 14px inherit;font-family:inherit;cursor:pointer;transition:background .15s,color .15s}
+.nav-tab:hover{border-color:var(--sky)}
+.nav-tab.active{background:var(--tab-active-bg);color:var(--tab-active-text);border-color:var(--tab-active-bg)}
+.nav-tab:focus-visible{outline:2px solid var(--sky);outline-offset:2px}
+.tab-pane{display:none}
+.tab-pane.active{display:block}
+.card{background:var(--panel);border:1px solid var(--line);border-top:3px solid var(--blue);padding:14px;margin-bottom:12px}
+.card h2{margin:0 0 10px;font-size:15px;color:var(--sky);display:flex;justify-content:space-between;align-items:center}
+.minbtn{display:inline-flex;align-items:center;justify-content:center;min-width:36px;padding:6px 8px}
+.minbtn svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
+.minbtn .i-max,.card.min .minbtn .i-min{display:none}
+.card.min .minbtn .i-max{display:block}
+.card.min h2{margin-bottom:0}
+.card.min .grp,.card.min .stopbar{display:none}
+.f{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}
+label{display:block;font-size:12px;color:var(--mute)}
+select,input,textarea{width:100%;margin-top:3px;background:var(--field);color:var(--ice);border:1px solid var(--line);border-radius:3px;padding:8px;font:inherit;font-size:14px}
+textarea{min-height:66px;resize:vertical}
+select:focus,input:focus,textarea:focus{outline:2px solid var(--sky);outline-offset:0}
+.btn{background:var(--blue);color:#fff;border:0;padding:10px 20px;border-radius:4px;font:700 14px inherit;font-family:inherit;cursor:pointer}
+.btn:hover{filter:brightness(1.12)}.btn.ghost{background:transparent;border:1px solid var(--sky);color:var(--sky);padding:5px 12px;font-size:12px}
+.btn:focus-visible{outline:2px solid var(--sky);outline-offset:2px}
+.bar{display:flex;gap:10px;flex-wrap:wrap;margin:16px 0}
+.out{margin-top:26px}
+.out h2{font-size:18px;margin:0 0 10px}
+pre{background:var(--pre-bg);border:1px solid var(--blue);padding:14px;margin:0 0 14px;overflow-x:auto;white-space:pre;font-family:ui-monospace,"MS Gothic","Osaka-Mono",Menlo,Consolas,monospace;font-size:14px;line-height:1.6;color:var(--ice);user-select:text;-webkit-user-select:text}
+.ph{display:flex;justify-content:space-between;align-items:center;margin:0 0 6px;color:var(--sky);font-size:13px}
+#msg{color:var(--sky);font-size:13px;align-self:center}
+.empty{color:var(--mute);border:1px dashed var(--line);padding:18px;text-align:center}
+.man h2{font-size:20px;border-left:6px solid var(--blue);padding-left:12px;margin:0 0 14px}
+.man details{background:var(--panel);border:1px solid var(--line);margin-bottom:10px}
+.man summary{cursor:pointer;padding:12px 14px;font-weight:700;color:var(--sky)}
+.man summary:focus-visible{outline:2px solid var(--sky)}
+.man .b{padding:0 16px 14px;font-size:14px;color:var(--man-text)}
+.man ol,.man ul{margin:6px 0;padding-left:22px}
+.man dt{color:var(--sky);font-weight:700;margin-top:10px}.man table{width:100%;border-collapse:collapse;font-size:13px;min-width:560px}.man td,.man th{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}.man th{color:var(--mute);font-weight:500}.man dd{margin:2px 0 0 12px}
+.man code{background:var(--field);border:1px solid var(--line);padding:1px 5px;border-radius:3px;font-family:ui-monospace,"MS Gothic",monospace;color:var(--ice);font-size:13px}
+.grp{border:1px solid var(--line);border-radius:4px;margin:0 0 10px;padding:10px 12px 12px;min-width:0}
+.grp legend{color:var(--sky);font-size:12px;font-weight:700;padding:0 6px}
+.chk{display:flex;align-items:center;gap:8px;color:var(--ice);font-size:13px;margin-top:10px}
+.chk input{width:auto;margin:0}
+.sec{font-size:12px;color:var(--mute);margin-top:4px}
+.lt{font-size:12px;color:var(--mute);margin:0 0 4px}.lines{display:flex;flex-wrap:wrap;gap:6px 16px;margin:0 0 10px}.lines label{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--ice)}.lines input{width:auto;margin:0}.lines input:disabled+span{color:var(--mute)}
+.targets{display:flex;flex-wrap:wrap;gap:6px 14px;margin:6px 0 10px}.targets label{display:flex;align-items:center;gap:5px;font-size:13px;color:var(--ice)}.targets input{width:auto;margin:0}
+.theme-btns{display:flex;gap:10px;flex-wrap:wrap;margin-top:8px}
+.theme-btn{background:var(--field);color:var(--ice);border:1px solid var(--line);padding:10px 18px;border-radius:4px;font:700 14px inherit;font-family:inherit;cursor:pointer}
+.theme-btn.active{background:var(--blue);color:#fff;border-color:var(--blue)}
+.credit-box{font-size:15px;line-height:1.9;padding:8px 4px}
+.credit-box .cr-title{font-weight:700;color:var(--sky);margin:0 0 8px}
+.credit-box .cr-copy{margin-top:14px;color:var(--mute);font-size:13px}
+.warn-box{border-left:4px solid #f59e0b;background:rgba(245,158,11,0.12);padding:8px 12px;margin:8px 0 14px;font-size:13px;color:#fcd34d}
+body.light .warn-box{color:#92400e;background:#fef3c7}
+.stopov{position:fixed;inset:0;z-index:1000;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.65);padding:calc(16px + env(safe-area-inset-top,0px)) 16px calc(16px + env(safe-area-inset-bottom,0px))}
+.stopov[hidden]{display:none}
+.stopbox{display:flex;flex-direction:column;gap:10px;width:100%;max-width:420px;max-height:100%;background:var(--panel);color:var(--ice);border:1px solid var(--line);border-radius:14px;padding:14px}
+.stopbox h3{margin:0;color:var(--sky);font-size:1.05rem}
+.stoplist{flex:1 1 auto;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;touch-action:pan-y;display:flex;flex-direction:column;gap:8px;padding-right:4px}
+.stoplist button{flex:none;min-height:48px;border:1px solid var(--line);border-radius:10px;background:var(--field);color:var(--ice);font:inherit;cursor:pointer;touch-action:manipulation}
+.stoplist button[aria-pressed="true"]{background:var(--tab-active-bg);color:var(--tab-active-text);border-color:var(--tab-active-bg);font-weight:700}
+.stopprev{max-height:5.2em;overflow-y:auto;font-size:.9rem}
+.stopbox .ok{min-height:48px}
+.stopbar{margin-top:8px;font-size:.9rem;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.stopbar[hidden]{display:none}
+.stopbar span,.stopprev{white-space:pre-line}
+.sw{display:flex!important;flex-direction:row!important;justify-content:space-between;align-items:center;gap:12px;min-height:48px;cursor:pointer}
+.sw input{appearance:none;-webkit-appearance:none;flex:none;position:relative;width:52px!important;height:30px!important;min-height:0!important;margin:0;padding:0!important;border-radius:15px;border:1px solid var(--line);background:var(--field);cursor:pointer}
+.sw input::after{content:"";position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:var(--mute);transition:left .15s,background .15s}
+.sw input:checked{background:var(--tab-active-bg);border-color:var(--tab-active-bg)}
+.sw input:checked::after{left:25px;background:var(--tab-active-text)}
+.stophead{display:flex;justify-content:space-between;align-items:center}
+.stopx{width:44px;height:44px;border:0;background:none;color:var(--ice);font-size:1.6rem;cursor:pointer}
+.navbox{border:1px solid var(--line);border-radius:10px;background:var(--panel);padding:12px;margin:0 0 18px}
+.route{display:flex;flex-direction:column;gap:8px;padding:12px 0;border-bottom:1px solid var(--line)}
+.route-top{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.route-top input{flex:1 1 220px;min-width:0}
+.route-meta{font-family:ui-monospace,"MS Gothic","Osaka-Mono",Menlo,Consolas,monospace;font-size:13px;line-height:1.65;color:var(--ice);background:var(--field);border:1px solid var(--line);border-radius:6px;padding:8px 10px;white-space:pre-line}
+.route-veh-ov{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:12px;color:var(--mute)}
+.route-veh-ov select,.route-veh-ov input{width:auto;min-width:96px;padding:4px 8px;font-size:12px;margin-top:0}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>運行情報設定盤 - 高根鉄道</h1>
+<div class="title-sub">Operation Information Control Panel - Takane Railway</div>
+
+<div class="clock-bar" aria-live="off">
+ <span class="clk-label">現在時刻</span>
+ <span class="clk-val" id="liveClock">--:--:--</span>
+</div>
+
+<div class="navbox">
+<nav class="nav-tabs" role="tablist" aria-label="カテゴリー切替">
+ <button type="button" class="nav-tab active" role="tab" aria-selected="true" data-tab="tab-create">行路表作成</button>
+ <button type="button" class="nav-tab" role="tab" aria-selected="false" data-tab="tab-manual">作成マニュアル</button>
+ <button type="button" class="nav-tab" role="tab" aria-selected="false" data-tab="tab-routes">行路保存</button>
+ <button type="button" class="nav-tab" role="tab" aria-selected="false" data-tab="tab-settings">設定</button>
+ <button type="button" class="nav-tab" role="tab" aria-selected="false" data-tab="tab-credit">クレジット</button>
+</nav>
+</div>
+
+<section id="tab-routes" class="tab-pane" role="tabpanel">
+ <div class="card"><h2><span>行路保存</span></h2><div id="routeList"></div></div>
+</section>
+
+<section id="tab-create" class="tab-pane active" role="tabpanel">
+ <div id="rows"></div>
+ <div class="bar">
+ <button class="btn ghost" id="add" type="button">編成を追加</button>
+ <button class="btn" id="gen" type="button">時刻表を作成</button>
+ <button class="btn ghost" id="copyall" type="button">すべてコピー</button>
+ <span id="msg" role="status"></span>
+ </div>
+ <div class="card note-box" id="noteBox">
+ <h2><span>特記事項</span></h2>
+ <div class="lt">適用編成（複数選択可）</div>
+ <div class="targets" role="group" aria-label="適用編成"></div>
+ <label>特記事項の内容<textarea class="note" placeholder="例：品山駅にて退避待機あり"></textarea></label>
+ <button class="btn" id="noteSend" type="button">送信</button> <span id="noteMsg" role="status"></span>
+ <div id="noteList"></div>
+ </div>
+ <div class="out" id="out"></div>
+</section>
+
+<section id="tab-manual" class="tab-pane man" role="tabpanel">
+ <h2>作成マニュアル（高根鉄道【ALPHA】ver.）</h2>
+ <details open><summary>1. 番線自動割当システム（確定ルール）</summary><div class="b">
+ <ul>
+ <li><strong>出力形式：</strong>各駅行に <code>4番線</code> のように確定番線を印字します。</li>
+ <li><strong>進行方向：</strong>高根港線（TA）：高根港方＝上り／高岡方＝下り。東支線（HS）：下砂葉方＝上り／高岡方＝下り。</li>
+ <li><strong>判定の並び順：</strong>先行列車が優先番線、後続列車は次の候補番線へ入ります。</li>
+ <li><strong>重複時の扱い：</strong>列車間隔は40秒以上を確保し、先勝ちで別番線へ逃がす → 全候補なしなら手前の運転間隔調整駅で番線が空くまで間隔調整 → それでも不可なら第1候補へ仮割当＋警告。</li>
+ <li><strong>始発・終着の占有ロック：</strong>始発駅は発車前180秒から、終着駅は到着後180秒まで同番線をロックします（着発時刻の表示は変わりません）。</li>
+ <li><strong>折り返しロック延長：</strong>TURN＝180秒（3分）の間は同番線ロックを延長・優先します。</li>
+ <li><strong>退避設定：</strong>「自動退避設定」は後ろの速い列車に追いつかれるときに品山駅で退避します。「品山退避設定」は品山駅で次の列車を先に出し、40秒後に発車します。</li>
+ <li><strong>停車時間：</strong>原則全駅45秒です。<strong>高岡・高根・高根港は60秒</strong>です。</li>
+ <li><strong>通過駅（レ）：</strong>本線固定（品山は上り3番線／下り2番線）。</li>
+ <li><strong>単線区間（東支線）：</strong>高岡東〜下砂葉間は単線のため、閉塞区間として対向列車の競合を自動回避します。</li>
+ </ul>
+ </div></details>
+
+ <details><summary>2. 基本の使い方（4ステップ・ショートカット）</summary><div class="b"><ol>
+ <li><strong>編成を用意する：</strong>「編成を追加」ボタン（または <code>F</code> キー）で、時刻表を作りたい編成のカードを増やします。</li>
+ <li><strong>条件を入力する：</strong>カード内の「車両情報」「入出庫設定」「運転士・車掌設定」「運行・行先設定」「種別変更設定」を設定します（特記事項はボタン下の欄から入力し、「適用編成（複数選択可）」で対象を選んで「送信」を押します）。<br>種別または「変更後種別」で臨時・回送・試運転を選ぶと「停車駅設定」が開きます。</li>
+ <li><strong>作成する：</strong>「時刻表を作成」ボタン（または <code>D</code> キー）を押すと、下にテキスト形式の時刻表が生成されます。</li>
+ <li><strong>コピーする：</strong>欄に触れていない状態で <code>C</code> キーで全編成、<code>1</code>〜<code>9</code> キーのあとに <code>C</code> キーで該当編成をコピーできます。数字キーのあとに <code>H</code> キーで、その編成の設定を複製して追加します。</li>
+ </ol></div></details>
+
+ <details><summary>3. 車両・牽引定数・速度記号一覧</summary><div class="b">
+ <div style="overflow-x:auto"><table><thead><tr><th>車両・番台（編成）</th><th>両数</th><th>牽引定数</th><th>動力形式</th><th>速度記号／上限速度</th></tr></thead><tbody>
+ <tr><td><code>02系 1000番台（TK01・TK09）</code></td><td>6両</td><td><code>3M3T</code></td><td>電車</td><td>A ／ 120km/h</td></tr>
+ <tr><td><code>02系 2000番台（KK71）</code></td><td>6両</td><td><code>3M3T</code></td><td>電車</td><td>A ／ 130km/h（設計160km/h）</td></tr>
+ <tr><td><code>02系 9000番台（TK901）</code></td><td>6両</td><td><code>4M2T</code></td><td>電車</td><td>A ／ 120km/h（目安）</td></tr>
+ <tr><td><code>209系 0番台（B503・B504）</code></td><td>2両</td><td><code>2M0T</code></td><td>電車</td><td>A ／ 120km/h（目安）</td></tr>
+ <tr><td><code>209系 1000番台（TK21・KK22・TK23）</code></td><td>6両</td><td><code>4M2T</code></td><td>電車</td><td>A ／ 120km/h（目安）</td></tr>
+ <tr><td><code>209系 1100番台（TK26）</code></td><td>6両</td><td><code>4M2T</code></td><td>電車</td><td>A ／ 120km/h（目安）</td></tr>
+ <tr><td><code>209系 4600番台（KK31）</code></td><td>6両</td><td><code>4M2T</code></td><td>電車</td><td>A ／ 120km/h（目安）</td></tr>
+ <tr><td><code>209系 5000番台（M501・M502）</code></td><td>6両</td><td><code>4M2T</code></td><td>電車</td><td>A ／ 120km/h（目安）</td></tr>
+ </tbody></table></div>
+ </div></details>
+
+ <details><summary>4. 各駅番線・停車種別ルール一覧</summary><div class="b"><div style="overflow-x:auto"><table><thead><tr><th>駅名</th><th>ナンバリング</th><th>停車種別</th><th>番線・構造ルール</th><th>備考</th></tr></thead><tbody>
+ <tr><td>高岡</td><td>TA-01 / HS-01</td><td>全種別</td><td>本線 4・5番線 ／ 支線 6番線</td><td>停車60秒。満線時は高岡東等で待機</td></tr>
+ <tr><td>高岡東</td><td>TA-02 / HS-02</td><td>普・快・区快・通快（支線は普）</td><td>本線 1・2番線 ／ 支線 3・4・5番線</td><td>3番：下砂葉方専用（下砂葉方からのみ進入不可）／4・5番：高岡方専用</td></tr>
+ <tr><td>高岡国大</td><td>TA-03</td><td>普通・区間快速</td><td>基本 1・2番線</td><td>2番線が入出庫線。渡り線で下り線転線し品山1・2番線進入可</td></tr>
+ <tr><td>品山</td><td>TA-04</td><td>普通・快速・区間快速・通勤快速</td><td>待避：上り4／下り1　通過：上り3／下り2</td><td>退避設定に従う</td></tr>
+ <tr><td>豹ノ門ヒルズ</td><td>TA-05</td><td>普通・区間快速・通勤快速</td><td>下り 1番線 ／ 上り 2番線</td><td></td></tr>
+ <tr><td>高根</td><td>TA-06</td><td>普・特快・快・通快・区快</td><td>基本：上り2／下り3　副本線：1・4番線</td><td>停車60秒。高根止まりは副本線使用（市役所前へ進出不可）</td></tr>
+ <tr><td>市役所前</td><td>TA-07</td><td>普通・通勤快速・区間快速</td><td>下り 1番線 ／ 上り 2番線</td><td>相対式ホーム</td></tr>
+ <tr><td>日光台</td><td>TA-08</td><td>普通</td><td>下り 1番線 ／ 上り 2番線</td><td>相対式ホーム</td></tr>
+ <tr><td>高根臨海ドーム</td><td>TA-09</td><td>普通</td><td>下り 1・2番線 ／ 上り 3・4番線</td><td>2番線・3番線は副本線</td></tr>
+ <tr><td>高根港</td><td>TA-10</td><td>全種別</td><td>下り 1・2番線 ／ 上り 3・4番線</td><td>停車60秒。2・3番：折り返し／1・4番：引き上げ線へ</td></tr>
+ <tr><td>運河</td><td>HS-03</td><td>普通</td><td>1番線（上下線）</td><td>一面一線（単線）</td></tr>
+ <tr><td>樹霧</td><td>HS-04</td><td>普通</td><td>1番線（上下線）</td><td>一面一線（単線）</td></tr>
+ <tr><td>新寒川村</td><td>HS-05</td><td>普通</td><td>1番線（上下線）</td><td>一面一線（単線）</td></tr>
+ <tr><td>下砂葉</td><td>HS-06</td><td>普通</td><td>1・2番線（上下線）</td><td>一面二線（単線）・頭端式</td></tr>
+ </tbody></table></div></div></details>
+
+ <details><summary>5. 車庫・引き上げ線ルール</summary><div class="b"><div style="overflow-x:auto"><table><thead><tr><th>施設名</th><th>接続駅</th><th>所要時間</th><th>進入・接続条件</th></tr></thead><tbody>
+ <tr><td>高岡車庫</td><td>高岡</td><td>1分10秒（70秒）</td><td>高岡東方から進入不可。必ず高岡駅（本線4・5／支線6）経由・折り返し・入出庫</td></tr>
+ <tr><td>高岡国大車庫</td><td>高岡国大（2番線）</td><td>1分40秒（100秒）</td><td>高岡東方から進入不可。必ず高岡国大駅2番線経由・折り返し・入出庫</td></tr>
+ <tr><td>高根港引き上げ線</td><td>高根港（1・4番線）</td><td>1分10秒（70秒）</td><td>高根港3・4番線からの進入不可。1・2番線から引き上げ線へ進入</td></tr>
+ </tbody></table></div></div></details>
+</section>
+
+<section id="tab-settings" class="tab-pane" role="tabpanel">
+ <div class="card">
+ <h2><span>表示デザイン（テーマ切替）</span></h2>
+ <label class="sw"><span>ダークモード</span><input type="checkbox" role="switch" id="swDark" checked></label>
+ </div>
+ <div class="card">
+ <h2><span>操作設定</span></h2>
+ <label class="sw"><span>入力を変えたら自動で時刻表を作成</span><input type="checkbox" role="switch" id="swAuto"></label>
+ <label class="sw"><span>臨時・回送・試運転で停車駅設定を自動で開く</span><input type="checkbox" role="switch" id="swStop" checked></label>
+ </div>
+ <div class="card">
+ <h2><span>番線割当バッファ設定（秒）</span></h2>
+ <p style="margin:0 0 8px;font-size:13px;color:var(--mute)">全体共通バッファの初期値は前0秒／後0秒です。変更後「時刻表を作成」を押すと再計算されます。</p>
+ <div class="f">
+ <label>全体共通バッファ（前・秒）<input type="number" id="bufPre" min="0" value="0"></label>
+ <label>全体共通バッファ（後・秒）<input type="number" id="bufPost" min="0" value="0"></label>
+ </div>
+ </div>
+</section>
+
+<section id="tab-credit" class="tab-pane" role="tabpanel">
+ <div class="card">
+ <h2><span>クレジット</span></h2>
+ <div class="credit-box">
+ <div class="cr-title">■ クレジット</div>
+ <div>システム設計・プログラミング：ながいも</div>
+ <div>UI/UXデザイン：ながいも</div>
+ <div>協力：高根鉄道【ALPHA】ver.</div>
+ <div class="cr-copy">Copyright © 2026 Takane Railway. All rights reserved.</div>
+ </div>
+ </div>
+</section>
+</div>
+
+<script>
+// ===== 現在時刻（秒単位） =====
+function updateClock(){
+ var now=new Date();
+ var el=document.getElementById('liveClock');
+ if(el)el.textContent=String(now.getHours()).padStart(2,'0')+':'+String(now.getMinutes()).padStart(2,'0')+':'+String(now.getSeconds()).padStart(2,'0');
+}
+updateClock();setInterval(updateClock,1000);
+
+// ===== カテゴリータブ切替 =====
+document.querySelectorAll('.nav-tab').forEach(function(btn){
+ btn.addEventListener('click',function(){
+ var targetId=btn.getAttribute('data-tab');
+ document.querySelectorAll('.nav-tab').forEach(function(b){
+ var act=b===btn;b.classList.toggle('active',act);b.setAttribute('aria-selected',act?'true':'false');
+ });
+ document.querySelectorAll('.tab-pane').forEach(function(p){p.classList.toggle('active',p.id===targetId);});
+ });
+});
+
+// ===== ダーク／ホワイト切替 =====
+function applyTheme(mode){
+ var isLight=(mode==='light');
+ document.body.classList.toggle('light',isLight);
+ document.getElementById('swDark').checked=!isLight;
+ try{localStorage.setItem('takane_theme',isLight?'light':'dark');}catch(e){}
+}
+document.getElementById('swDark').addEventListener('change',function(e){applyTheme(e.target.checked?'dark':'light');});
+try{if(localStorage.getItem('takane_theme')==='light')applyTheme('light');}catch(e){}
+
+// ===== 高根鉄道 ダイヤデータ =====
+var LINES={
+ '高根港線':[
+  ['高岡',0],
+  ['高岡東',120],
+  ['高岡国大',100],
+  ['品山',90],
+  ['豹ノ門ヒルズ',110],
+  ['高根',80],
+  ['市役所前',100],
+  ['日光台',90],
+  ['高根臨海ドーム',110],
+  ['高根港',100]
+ ],
+ '東支線':[
+  ['高岡',0],
+  ['高岡東',120],
+  ['運河',100],
+  ['樹霧',110],
+  ['新寒川村',90],
+  ['下砂葉',130]
+ ]
+};
+var SINGLE=['高岡東','運河','樹霧','新寒川村','下砂葉'];
+/* 東支線の単線閉塞区間 */
+function blockOf(a,b){
+ var i=SINGLE.indexOf(a),j=SINGLE.indexOf(b);
+ if(i<0||j<0||i===j)return null;
+ return {id:'高岡東〜下砂葉',dir:j>i?1:-1,ends:['高岡東','下砂葉']};
+}
+var LORD=['高根港線','東支線'];
+
+// 車両・牽引定数一覧
+var VEH={
+ '02系 1000番台（TK01・TK09）':{cars:'6',tow:'3M3T'},
+ '02系 2000番台（KK71）':{cars:'6',tow:'3M3T'},
+ '02系 9000番台（TK901）':{cars:'6',tow:'4M2T'},
+ '209系 0番台（B503・B504）':{cars:'2',tow:'2M0T'},
+ '209系 1000番台（TK21・KK22・TK23）':{cars:'6',tow:'4M2T'},
+ '209系 1100番台（TK26）':{cars:'6',tow:'4M2T'},
+ '209系 4600番台（KK31）':{cars:'6',tow:'4M2T'},
+ '209系 5000番台（M501・M502）':{cars:'6',tow:'4M2T'}
+};
+var CAR_OPTS=['2','4','6'];
+function getTow(veh,cars){
+ var v=VEH[veh];if(!v)return '';
+ if(v.towByCars){var k=CAR_OPTS.indexOf(String(cars))>=0?String(cars):v.cars;return v.towByCars[k]||v.towByCars[v.cars]||'';}
+ return v.tow||'';
+}
+function getCars(c,veh){
+ var v=VEH[veh];if(!v)return '6';
+ if(v.towByCars){var sel=c.querySelector('.cars');return sel?sel.value:v.cars;}
+ return v.cars;
+}
+function syncVehicleCars(c){
+ var veh=c.querySelector('.veh').value,v=VEH[veh]||{},wrap=c.querySelector('.cars-wrap'),sel=c.querySelector('.cars'),isMulti=!!v.towByCars;
+ if(wrap)wrap.style.display=isMulti?'':'none';
+ if(sel&&isMulti&&CAR_OPTS.indexOf(sel.value)<0)sel.value=v.cars||'6';
+ c.querySelector('.tow').value=getTow(veh,sel?sel.value:v.cars);
+}
+
+// 停車時間：原則45秒、高岡・高根・高根港は60秒
+var LONG_STOP=['高岡','高根','高根港'];
+function dwellOf(n){return LONG_STOP.indexOf(n)>=0?60:45;}
+
+var MANUAL={'臨時':1,'回送':1,'試運転':1};
+function picked(c){try{return JSON.parse((c.dataset&&c.dataset.stops)||'[]')}catch(e){return []}}
+var DWELL=45,TURN=180,HEADWAY=40;
+var ADJ=['高岡東','高岡国大','品山','豹ノ門ヒルズ','市役所前','日光台','高根臨海ドーム','運河','樹霧','新寒川村'],CUT=10;
+function adjLabel(n){var a=Math.abs(n),m=Math.floor(a/60),s=a%60;return '間隔調整'+(n>0?'+':'-')+(m?m+'m':'')+(s?s+'s':'');}
+
+// 車庫・引き上げ線
+var DEPOTS={
+ '高岡車庫':{st:'高岡',move:70,rule:'高岡東方から進入不可、必ず高岡駅を経由・折り返し・入出庫'},
+ '高岡国大車庫':{st:'高岡国大',track:'2番線',move:100,rule:'高岡東方から進入不可、必ず高岡国大駅2番線を経由・折り返し・入出庫'},
+ '高根港引き上げ線':{st:'高根港',track:'1・4番線',move:70,rule:'高根港3・4番線からの進入不可。1・2番線から引き上げ線へ進入'}
+};
+
+var POWER_OPTS=[{label:'電（電車）',code:'電'},{label:'気（気動車）',code:'気'},{label:'客（客車）',code:'客'},{label:'貨（貨物列車）',code:'貨'}];
+var SPL_OPTS=[
+ {label:'U(300km/h)',code:'U'},{label:'S(200km/h)',code:'S'},{label:'A(120〜130km/h)',code:'A'},
+ {label:'B(90km/h)',code:'B'},{label:'C(80km/h)',code:'C'},{label:'D(70km/h)',code:'D'},
+ {label:'E(60km/h)',code:'E'},{label:'F(50km/h)',code:'F'},{label:'G(40km/h)',code:'G'},
+ {label:'H(30km/h)',code:'H'},{label:'J(20km/h)',code:'J'},{label:'K(10km/h)',code:'K'}
+];
+
+// 非採時駅（通過駅や小駅の目安）
+var NT={'高根港線':['日光台'],'東支線':['運河','樹霧','新寒川村']};
+var BASES={'なし':'','高岡(T)':'T','高岡国大(K)':'K','高根港(M)':'M','その他(B)':'B'};
+var TYPES=['普通','快速','区間快速','特別快速','通勤特快','通勤快速','回送','試運転','臨時'];
+
+// 各駅の停車種別定義（記載のない種別は通過）
+var TA_STOPS={
+ '高岡':['普通','快速','区間快速','特別快速','通勤特快','通勤快速'],
+ '高岡東':['普通','快速','区間快速','通勤快速'],
+ '高岡国大':['普通','区間快速'],
+ '品山':['普通','快速','区間快速','通勤快速'],
+ '豹ノ門ヒルズ':['普通','区間快速','通勤快速'],
+ '高根':['普通','特別快速','快速','通勤快速','区間快速'],
+ '市役所前':['普通','通勤快速','区間快速'],
+ '日光台':['普通'],
+ '高根臨海ドーム':['普通'],
+ '高根港':['普通','快速','区間快速','特別快速','通勤特快','通勤快速']
+};
+
+var STATION_CONFIG={
+ '高岡': {all:[4,5,6], pre:0, post:0, turnExt:0},
+ '高岡東': {all:[1,2,3,4,5], pre:0, post:0, turnExt:0},
+ '高岡国大': {all:[1,2], pre:0, post:0, turnExt:0, pullInTrack:2},
+ '品山': {all:[1,2,3,4], pre:0, post:0, turnExt:0, up:[3,4], down:[1,2]},
+ '豹ノ門ヒルズ': {all:[1,2], pre:0, post:0, turnExt:0},
+ '高根': {all:[1,2,3,4], pre:0, post:0, turnExt:0, up:[1,2], down:[3,4]},
+ '市役所前': {all:[1,2], pre:0, post:0, turnExt:0},
+ '日光台': {all:[1,2], pre:0, post:0, turnExt:0},
+ '高根臨海ドーム': {all:[1,2,3,4], pre:0, post:0, turnExt:0, up:[3,4], down:[1,2]},
+ '高根港': {all:[1,2,3,4], pre:0, post:0, turnExt:0, up:[3,4], down:[1,2]},
+ '運河': {all:[1], pre:0, post:0, turnExt:0},
+ '樹霧': {all:[1], pre:0, post:0, turnExt:0},
+ '新寒川村': {all:[1], pre:0, post:0, turnExt:0},
+ '下砂葉': {all:[1,2], pre:0, post:0, turnExt:0}
+};
+
+function getCandidateTracks(st, ctx){
+ if(st==='高岡'){
+  if(ctx.isBranch || ctx.line==='東支線') return [6];
+  return ctx.dir==='up' ? [4,5] : [5,4];
+ }
+ if(st==='高岡東'){
+  if(ctx.isBranch || ctx.line==='東支線'){
+   // 3番線は下砂葉方支線専用（下砂葉方からのみ進入不可）、4・5番線は高岡方支線専用
+   return ctx.fromName==='運河' ? [4,5] : [3,4,5];
+  }
+  return ctx.dir==='up' ? [1,2] : [2,1];
+ }
+ if(st==='高岡国大'){
+  if((ctx.depIn==='高岡国大車庫' && ctx.isLast) || (ctx.depOut==='高岡国大車庫' && ctx.isFirst)) return [2];
+  return ctx.dir==='up' ? [2,1] : [1,2];
+ }
+ if(st==='品山'){
+  // 待避線：上り4／下り1　通過列車：上り3／下り2
+  if(ctx.isPass) return ctx.dir==='up' ? [3] : [2];
+  return ctx.dir==='up' ? [4,3] : [1,2];
+ }
+ if(st==='豹ノ門ヒルズ' || st==='市役所前' || st==='日光台'){
+  return ctx.dir==='up' ? [2] : [1];
+ }
+ if(st==='高根'){
+  // 基本：上り2／下り3　副本線：1・4番線（高根止まりに副本線を使用）
+  if(ctx.isLast || ctx.isFirst) return ctx.dir==='up' ? [1,2] : [4,3];
+  return ctx.dir==='up' ? [2,1] : [3,4];
+ }
+ if(st==='高根臨海ドーム'){
+  // 下り：1・2番線（2番線副本線）　上り：3・4番線（3番線副本線）
+  return ctx.dir==='up' ? [4,3] : [1,2];
+ }
+ if(st==='高根港'){
+  // 2・3番線：折り返し列車　1・4番線：高根港引き上げ線へ
+  if(ctx.depIn==='高根港引き上げ線' && ctx.isLast) return ctx.dir==='up' ? [4,1] : [1,4];
+  return ctx.dir==='up' ? [3,4] : [2,1];
+ }
+ if(st==='運河' || st==='樹霧' || st==='新寒川村') return [1];
+ if(st==='下砂葉') return ctx.dir==='up' ? [1,2] : [2,1];
+ var cfg=STATION_CONFIG[st];
+ var baseList=cfg ? cfg.all.slice() : [1,2];
+ return ctx.dir==='up' ? baseList : baseList.slice().reverse();
+}
+
+function opt(a,sel){return a.map(function(v){return '<option'+(v===sel?' selected':'')+'>'+v+'</option>'}).join('')}
+function optObj(arr,sel){return arr.map(function(o){return '<option value="'+o.code+'"'+(o.code===sel?' selected':'')+'>'+o.label+'</option>'}).join('')}
+function p2(n){return String(n).padStart(2,'0')}
+function ft(s){s=((s%86400)+86400)%86400;return p2(Math.floor(s/3600))+':'+p2(Math.floor(s%3600/60))+':'+p2(s%60)}
+function pad(s,n){while(s.length<n)s+='\u3000';return s}
+
+function stops(type,line,n){
+ if(line==='東支線') return type==='普通';
+ if(line==='高根港線'){
+  var list=TA_STOPS[n];
+  if(!list) return false;
+  return list.indexOf(type)>=0;
+ }
+ return false;
+}
+function fmtUnit(raw){var s=String(raw||'').trim().toUpperCase().replace(/[^A-Z0-9]/g,'');if(!s)return '00';return /^\d+$/.test(s)&&s.length===1?p2(s):s;}
+
+var rows=document.getElementById('rows');
+var noteBox=document.getElementById('noteBox');
+var RTOPT='<option value="1" selected>片道</option>';for(var k=1;k<=10;k++)RTOPT+='<option value="'+k*2+'"'+'>'+k+'往復</option>';
+
+function addRow(){
+ var count=rows.children.length+1;
+ var d=document.createElement('div');d.className='card';
+ d.innerHTML='<h2><span class="lbl">編成 '+count+'</span><span style="display:flex;gap:8px"><button class="btn ghost minbtn" type="button" aria-expanded="true" aria-label="最小化" title="最小化"><svg class="i-min" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4v5H4M15 4v5h5M20 15h-5v5M4 15h5v5"/></svg><svg class="i-max" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg></button><button class="btn ghost dup" type="button">コピー</button><button class="btn ghost save" type="button">保存</button><button class="btn ghost del" type="button">削除</button></span></h2>'+
+ '<fieldset class="grp"><legend>車両情報</legend><div class="lt">路線（単一路線選択）</div><div class="lines" role="group" aria-label="路線">'+LORD.map(function(n){return '<label><input type="checkbox" class="lc" value="'+n+'"'+(n==='高根港線'?' checked':'')+'><span>'+n+'</span></label>'}).join('')+'</div><div class="f">'+
+ '<label>動力形式<select class="pwr">'+optObj(POWER_OPTS,'電')+'</select></label>'+
+ '<label>車種<select class="veh">'+opt(Object.keys(VEH))+'</select></label>'+
+ '<label class="cars-wrap" style="display:none">両数<select class="cars"><option value="2">2両</option><option value="4">4両</option><option value="6" selected>6両</option></select></label>'+
+ '<label>牽引定数<input class="tow" readonly value="'+getTow(Object.keys(VEH)[0],'6')+'"></label>'+
+ '<label>編成番号<input class="num" type="text" maxlength="6" value="'+p2(count)+'"></label>'+
+ '<label>列車番号（控）<input class="trn" type="text" maxlength="12" placeholder="例：1001T"></label>'+
+ '<label>所属基地<select class="base">'+opt(Object.keys(BASES),'高岡(T)')+'</select></label>'+
+ '<label>速度記号<select class="spl">'+optObj(SPL_OPTS,'A')+'</select></label>'+
+ '<label>速度記号数字<input class="spn" type="text" inputmode="numeric" maxlength="2" placeholder="例 12"></label></div></fieldset>'+
+ '<fieldset class="grp"><legend>入出庫設定</legend><div class="f">'+
+ '<label>出庫基地<select class="depOut">'+opt(['なし'].concat(Object.keys(DEPOTS)),'なし')+'</select></label>'+
+ '<label>入庫基地<select class="depIn">'+opt(['なし'].concat(Object.keys(DEPOTS)),'なし')+'</select></label></div></fieldset>'+
+ '<fieldset class="grp"><legend>運転士・車掌設定</legend><div class="f">'+
+ '<label>運転士名<input class="drv" type="text" placeholder="例：たかね"></label>'+
+ '<label>車掌名<input class="cnd" type="text" placeholder="例：ながいも"></label></div></fieldset>'+
+ '<fieldset class="grp"><legend>運行・行先設定</legend><div class="f">'+
+ '<label>列車種別<select class="type">'+opt(TYPES)+'</select></label>'+
+ '<label>始発駅<select class="from"></select></label>'+
+ '<label>終着駅<select class="to"></select></label>'+
+ '<button type="button" class="btn ghost swap" style="min-height:44px;align-self:end">⇄ 始発・終着を入替</button>'+
+ '<label>時<input class="hh" type="number" min="0" max="23" value="10"></label>'+
+ '<label>分<input class="mm" type="number" min="0" max="59" value="0"></label>'+
+ '<label>秒<input class="ss" type="number" min="0" max="59" value="0"></label>'+
+ '<label>運転形態<select class="rt">'+RTOPT+'</select></label>'+
+ '<label>退避設定<select class="tk"><option value="あり" selected>自動退避設定</option><option value="なし">なし</option><option value="品山">品山退避設定</option></select></label></div>'+
+ '<div class="sec"></div></fieldset>'+
+ '<fieldset class="grp"><legend>種別変更設定</legend><div class="f">'+
+ '<label>種別変更駅<select class="chs"></select></label>'+
+ '<label>変更後種別<select class="cht">'+opt(TYPES)+'</select></label></div></fieldset>';
+ rows.appendChild(d);d.querySelector('.num').dataset.auto='1';syncVehicleCars(d);refreshSt(d,false);syncNoteTargets(count-1);
+}
+function syncNoteTargets(defaultIdx){
+ var cards=Array.prototype.slice.call(rows.children),box=noteBox.querySelector('.targets');if(!box)return;
+ var prev={};
+ box.querySelectorAll('.nt-chk').forEach(function(cb){prev[+cb.dataset.idx]=cb.checked;});
+ setTimeout(renderNotes,0);
+ box.innerHTML=cards.map(function(_,j){var checked=!!prev[j];return '<label><input type="checkbox" class="nt-chk" data-idx="'+j+'"'+(checked?' checked':'')+'><span>編成 '+(j+1)+'</span></label>';}).join('');
+}
+rows.addEventListener('click',function(e){if(e.target.classList.contains('dup')){dupRow(Array.prototype.indexOf.call(rows.children,e.target.closest('.card')));return;}if(e.target.classList.contains('del')){e.target.closest('.card').remove();renum();syncNoteTargets();gen();clearTimeout(syncTimer);pushSyncNow();}});
+rows.addEventListener('click',function(e){
+  var b=e.target.closest('.minbtn');if(!b)return;
+  var card=b.closest('.card'),min;fold(card,function(){min=card.classList.toggle('min')});var t=min?'展開':'最小化';
+  b.setAttribute('aria-expanded',String(!min));b.setAttribute('aria-label',t);b.title=t;
+});
+function q(c,s){return c.querySelector(s).value}
+function seg(Ln,a,b){var sg=LINES[Ln][Math.max(a,b)];return sg[1];}
+function mkSeq(Ln,a,b){var r=[],d=b>=a?1:-1;for(var i=a;;i+=d){var o={};o[Ln]=i;r.push({name:LINES[Ln][i][0],line:Ln,pos:o});if(i===b)break;}return r;}
+function mkChain(parts){var res=[];parts.forEach(function(p,k){var sq=mkSeq(p[0],p[1],p[2]);if(k>0){var j=res[res.length-1];j.pos[p[0]]=sq[0].pos[p[0]];sq=sq.slice(1);}res=res.concat(sq);});return res;}
+function uniq(a){return a.filter(function(v,i){return a.indexOf(v)===i})}
+function lcs(c){return Array.prototype.slice.call(c.querySelectorAll('.lc'))}
+function lc(c,n){return lcs(c).filter(function(x){return x.value===n})[0]}
+function norm(c,ch){
+ var L=function(n){return lc(c,n)},k=ch&&ch.value,on=ch&&ch.checked;
+ if(on&&k==='東支線'){L('高根港線').checked=false;}
+ if(on&&k==='高根港線'){L('東支線').checked=false;}
+ if(!L('高根港線').checked&&!L('東支線').checked) L('高根港線').checked=true;
+}
+function getChain(c){
+ var s={},P=[];lcs(c).forEach(function(x){if(x.checked)s[x.value]=1});
+ if(s['東支線']) P.push(['東支線',0,LINES['東支線'].length-1]);
+ else P.push(['高根港線',0,LINES['高根港線'].length-1]);
+ return mkChain(P);
+}
+function refreshSt(c,keep){
+ var ch=getChain(c),n=ch.map(function(x){return x.name}),f=c.querySelector('.from'),t=c.querySelector('.to'),h=c.querySelector('.chs');
+ var pf=f.value,pt=t.value,ph=h.value;
+ f.innerHTML=opt(n,keep&&n.indexOf(pf)>=0?pf:n[0]);
+ t.innerHTML=opt(n,keep&&n.indexOf(pt)>=0?pt:n[n.length-1]);
+ h.innerHTML='<option>なし</option>'+opt(n,keep&&n.indexOf(ph)>=0?ph:'');
+ var selectedLines=lcs(c).filter(function(x){return x.checked}).map(function(x){return x.value});
+ c.querySelector('.sec').textContent='運転できる区間：'+n[0]+'〜'+n[n.length-1]+'（'+(selectedLines[0]||'高根港線')+'）';
+}
+rows.addEventListener('change',function(e){
+ var c=e.target.closest('.card');if(!c)return;var k=e.target.classList;
+ if(k.contains('lc')){norm(c,e.target);refreshSt(c,false)}
+ else if(k.contains('veh')){syncVehicleCars(c);c.querySelector('.pwr').value='電';}
+ else if(k.contains('cars')){c.querySelector('.tow').value=getTow(c.querySelector('.veh').value,e.target.value);}
+ else if(k.contains('base')){var off=e.target.value==='なし',o=c.querySelector('.depOut'),i=c.querySelector('.depIn');o.disabled=off;i.disabled=off;if(off){o.value='なし';i.value='なし';}}
+ scheduleSync();
+});
+function depotLines(name,isOut,sq,t){
+ var d=DEPOTS[name],kind=isOut?'出庫':'入庫',st=(isOut?sq[0]:sq[sq.length-1]).name,ng='';
+ if(st!==d.st)ng=(isOut?'始発駅':'終着駅')+'が'+st+'のため作成できません（'+d.st+(isOut?'始発':'終着')+'にしてください）';
+ var o=['■ '+kind+'（'+(isOut?name+'→'+d.st:d.st+'→'+name)+'）'];
+ if(ng)return o.concat('※'+kind+'不可：'+ng);
+ var at=d.st+(d.track?'（'+d.track+'）':'');
+ var mv=d.move||70;
+ if(isOut)o.push(name+'発 '+ft(t-mv),at+'着 '+ft(t));
+ else o.push(at+(name==='高岡車庫'||name==='高岡国大車庫'?'着（折返し） ':'着 ')+ft(t),name+'着 '+ft(t+mv));
+ return o;
+}
+function lnOf(p,e){for(var k in e.pos){if(p.pos[k]!==undefined)return k}return null}
+
+function simulateCardData(c, cardIdx){
+ var chain=getChain(c),names=chain.map(function(x){return x.name});
+ var num=fmtUnit(q(c,'.num')),base=q(c,'.base'),type=q(c,'.type'),veh=q(c,'.veh'),pwr=q(c,'.pwr');
+ var drv=q(c,'.drv').trim()||'＿＿＿＿＿',cnd=q(c,'.cnd').trim()||'＿＿＿＿＿';
+ var a=names.indexOf(q(c,'.from')),b=names.indexOf(q(c,'.to'));
+ var hh=+q(c,'.hh')||0,mm=+q(c,'.mm')||0,ss=+q(c,'.ss')||0,legs=+q(c,'.rt')||1;
+ var chs=q(c,'.chs'),cht=q(c,'.cht'),sp=q(c,'.spl')+q(c,'.spn');
+ if(a<0||b<0||a===b)return {error:'※始発駅と終着駅が同じです。\n',cardIdx:cardIdx};
+ var seq=a<b?chain.slice(a,b+1):chain.slice(b,a+1).reverse();
+ var no=p2(hh)+num+BASES[base];
+ var hasTypeChange=chs!=='なし'&&cht!==type;
+ var tlabel=hasTypeChange?type+'→'+cht:type;
+ var used=[];for(var u=1;u<seq.length;u++)used.push(lnOf(seq[u-1],seq[u]));
+ var routeLabel=uniq(used).join('→');
+ var depOut=base==='なし'?'なし':q(c,'.depOut'),depIn=base==='なし'?'なし':q(c,'.depIn');
+ var isBranch=!!lc(c,'東支線').checked;
+ var startT=hh*3600+mm*60+ss,t=startT,anyPass=false;
+ var cars=getCars(c,veh),tow=getTow(veh,cars);
+ var legObjs=[];
+ for(var leg=0;leg<legs;leg++){
+  var fw=(leg%2===0),sq=fw?seq:seq.slice().reverse();
+  var dir=((a<b)===fw)?'up':'down';
+  var cur=type,changed=false,dep=t,prev=null,stEvents=[];
+  for(var i=0;i<sq.length;i++){
+   var e=sq[i],first=(i===0),last=(i===sq.length-1),end=last,arrT=null,depT=null;
+   if(!first){var ln=lnOf(prev,e);arrT=dep+seg(ln,prev.pos[ln],e.pos[ln]);}
+   if(chs!=='なし'&&e.name===chs&&!changed){cur=cht;changed=true}
+   var stop=first||end||stops(cur,e.line,e.name)||(MANUAL[cur]&&picked(c).indexOf(e.name)>=0)||(changed&&e.name===chs);
+   if(!first&&!last&&!stop)anyPass=true;
+   var nt=(NT[e.line]||[]).indexOf(e.name)>=0;
+   if(first)depT=t;else if(stop&&!end)depT=arrT+dwellOf(e.name);else if(!stop)depT=arrT;
+   var fromName=prev?prev.name:null,nextName=(i+1<sq.length)?sq[i+1].name:null;
+   stEvents.push({
+    name:e.name,line:e.line,first:first,last:last,end:end,stop:stop,nt:nt,
+    arrT:first?depT:arrT,depT:end?arrT:depT,dir:dir,isBranch:isBranch,fromName:fromName,
+    isThroughCityHall:(fromName==='市役所前'||nextName==='市役所前'),
+    isPass:!stop,depOut:depOut,depIn:depIn,isFirst:(first&&leg===0),isLastLeg:(leg===legs-1),
+    cardIdx:cardIdx,legIdx:leg,stIdx:i,track:null,warn:false,waitSec:0
+   });
+   dep=end?arrT:depT;prev=e;
+  }
+  legObjs.push({leg:leg,sq:sq,dir:dir,events:stEvents,endT:dep});
+  t=dep+TURN;
+ }
+ return {
+  cardIdx:cardIdx,taihiOn:q(c,'.tk')!=='なし',forceAt:(q(c,'.tk')==='品山')?q(c,'.tk'):'',
+  no:no,tlabel:tlabel,routeLabel:routeLabel,pwr:pwr,veh:veh,cars:cars,tow:tow,sp:sp,
+  drv:drv,cnd:cnd,depOut:depOut,depIn:depIn,anyPass:anyPass,hasTypeChange:hasTypeChange,
+  chs:chs,type:type,cht:cht,seq:seq,startT:startT,legs:legObjs,warns:[]
+ };
+}
+
+function assignAllPlatforms(cardsData){
+ var bufPreEl=document.getElementById('bufPre'),bufPostEl=document.getElementById('bufPost');
+ var globalPre=Math.max(0,parseInt(bufPreEl&&bufPreEl.value,10)||0);
+ var globalPost=Math.max(0,parseInt(bufPostEl&&bufPostEl.value,10)||0);
+ var locks={};
+ function addLock(st,trk,s,e,cardIdx,legIdx){
+  if(!locks[st])locks[st]={};
+  if(!locks[st][trk])locks[st][trk]=[];
+  locks[st][trk].push({start:s,end:e,cardIdx:cardIdx,legIdx:legIdx});
+ }
+ var runs={};
+ var allLegs=[];
+ cardsData.forEach(function(cd){if(cd.error)return;cd.delay=0;cd.base=0;cd.legs.forEach(function(lg){allLegs.push({cd:cd,lg:lg,start:lg.events[0].depT});});});
+ allLegs.sort(function(x,y){
+  if(x.start!==y.start)return x.start-y.start;
+  if(x.cd.cardIdx!==y.cd.cardIdx)return x.cd.cardIdx-y.cd.cardIdx;
+  return x.lg.leg-y.lg.leg;
+ });
+ var pairs=[],noFollow=[];
+ allLegs.slice().forEach(function(A){
+  if(!A.cd.taihiOn)return;
+  var a=A.lg.events;
+  if(A.cd.forceAt){
+   var fi=-1;for(var n=1;n<a.length-1;n++){if(a[n].name===A.cd.forceAt){fi=n;break;}}
+   if(fi<0)return;
+   var x0=a[fi],next=null;
+   allLegs.forEach(function(B){
+    if(A.cd===B.cd)return;
+    var b=B.lg.events;
+    for(var k=0;k<b.length-1;k++){
+     if(b[k].name===x0.name&&b[k+1].name===a[fi+1].name&&b[k].arrT>=x0.arrT&&(!next||b[k].arrT<next.y.arrT))next={B:B,y:b[k]};
+    }
+   });
+   if(!next){noFollow.push(A);return;}
+   x0.minDep=next.y.depT+HEADWAY;
+   pairs.push({A:A,x:x0,y:next.y});
+   var fa=allLegs.indexOf(A),fb=allLegs.indexOf(next.B);
+   if(fb<fa){allLegs.splice(fa,1);allLegs.splice(fb,0,A);}
+   return;
+  }
+  allLegs.slice().forEach(function(B){
+   if(A.cd===B.cd)return;
+   var b=B.lg.events,com=[];
+   for(var i=0;i<a.length-1;i++){
+    for(var j=0;j<b.length-1;j++){if(b[j].name===a[i].name&&b[j+1].name===a[i+1].name){com.push([i,j]);break;}}
+   }
+   if(!com.length)return;
+   var z=com[com.length-1];com.push([z[0]+1,z[1]+1]);
+   var pick=null,caught=false,push=0,pickPush=0;
+   com.forEach(function(p,n){
+    var x=a[p[0]],y=b[p[1]],gap=y.arrT-x.arrT;
+    push=Math.max(push,HEADWAY-gap);
+    if(gap<HEADWAY&&n>0&&pick)caught=true;
+    if(p[0]===0||gap<0||x.name!=='品山')return;
+    var need=com.slice(n+1).some(function(m){
+     var gain=(a[m[0]].arrT-x.arrT)-(b[m[1]].arrT-y.arrT);
+     return gain>0&&gain>gap-HEADWAY;
+    });
+    if(need&&(!pick||(!caught&&gap>=HEADWAY))){pick=p;pickPush=Math.max(0,push);}
+   });
+   if(!pick)return;
+   var x=a[pick[0]],y=b[pick[1]];
+   x.minDep=Math.max(x.minDep||0,y.depT+pickPush+HEADWAY);
+   pairs.push({A:A,x:x,y:y});
+   var ia=allLegs.indexOf(A),ib=allLegs.indexOf(B);
+   if(ib<ia){allLegs.splice(ia,1);allLegs.splice(ib,0,A);}
+  });
+ });
+ function others(st,trk,cardIdx){return ((locks[st]||{})[trk]||[]).filter(function(k){return k.cardIdx!==cardIdx});}
+ function freeAt(st,trk,s,e,cardIdx){return others(st,trk,cardIdx).every(function(k){return !(s<k.end&&e>k.start)});}
+ function waitFor(st,cands,s,e,cardIdx){
+  var best=Infinity;
+  cands.forEach(function(trk){
+   var t=s,dur=e-s;
+   for(var n=0;n<100;n++){
+    var hit=others(st,trk,cardIdx).filter(function(k){return t<k.end&&t+dur>k.start});
+    if(!hit.length){best=Math.min(best,t-s);return;}
+    t=Math.max.apply(null,hit.map(function(k){return k.end}));
+   }
+  });
+  return best;
+ }
+ var orig=[];allLegs.forEach(function(it){it.lg.events.forEach(function(ev){orig.push([ev,Object.assign({},ev)]);});});
+ for(var pass=0;pass<6;pass++){
+  if(pass){orig.forEach(function(o){var m=o[0].minDep;Object.assign(o[0],o[1]);o[0].minDep=m;});}
+  locks={};runs={};
+  cardsData.forEach(function(cd){if(cd.error)return;cd.delay=0;cd.warns=[];});
+  allLegs.forEach(function(item){
+   var cd=item.cd,lg=item.lg,evs=lg.events,n=evs.length;
+   var prevEnd=lg.leg>0?cd.legs[lg.leg-1].events[cd.legs[lg.leg-1].events.length-1]:null;
+   var hold=evs.map(function(){return 0}),noCut=n,startShift=cd.delay,plan=null,force=false;
+   for(var iter=0;iter<300&&!plan;iter++){
+    var shift=startShift,tmp=[],retry=false;
+    for(var i=0;i<n&&!retry;i++){
+     var ev=evs[i],cfg=STATION_CONFIG[ev.name]||{pre:0,post:0,turnExt:0};
+     var pre=globalPre+(cfg.pre||0),post=globalPost+(cfg.post||0);
+     var arr=ev.arrT+shift,dep=ev.depT+shift+hold[i];
+     var cut=(i<noCut&&!ev.first&&!ev.end&&ev.stop&&ADJ.indexOf(ev.name)>=0)?Math.max(0,Math.min(CUT,shift-cd.base)):0;
+     dep-=cut;
+     var ex=0;
+     if(ev.minDep){ex=Math.max(0,ev.minDep-dep);dep+=ex;if(ex>0)cut=0;}
+     var turnExt=(ev.end&&!ev.isLastLeg)?TURN+(cfg.turnExt||0):0;
+     var lockStart=(ev.first?dep-hold[i]-Math.max(HEADWAY,180):arr)-pre,lockEnd=dep+(ev.end?Math.max(180,post+turnExt):post+turnExt);
+     var short=false;
+     if(i>0){
+      var list=(runs[evs[i-1].name+'>'+ev.name]||[]).filter(function(r){return r.cardIdx!==cd.cardIdx});
+      var d0=tmp[i-1].dep,w=0,hit=true;
+      while(hit){hit=false;list.forEach(function(r){
+       var dd=d0+w-r.dep,da=arr+w-r.arr;
+       if(Math.abs(dd)<HEADWAY||Math.abs(da)<HEADWAY||dd*da<0){w=Math.max(r.dep-d0,r.arr-arr)+HEADWAY;hit=true;}
+      });}
+      if(w>0){
+       var sum=startShift-cd.delay+hold.reduce(function(a,b){return a+b},0)+w;
+       if(!force&&sum<=3600){
+        var h=i-1;while(h>0&&ADJ.indexOf(evs[h].name)<0)h--;
+        if(h<=0){startShift+=w;noCut=0;}else{hold[h]+=w;noCut=Math.min(noCut,h);}
+        retry=true;continue;
+       }
+       short=true;
+      }
+     }
+     var bk=i>0?blockOf(evs[i-1].name,ev.name):null;
+     if(bk&&!force){
+      var pv=tmp[i-1],bw=0;
+      (runs[evs[i-1].name+'>'+ev.name]||[]).forEach(function(r){if(r.cardIdx!==cd.cardIdx&&pv.dep<r.arr&&arr>r.dep)bw=Math.max(bw,r.arr-pv.dep+HEADWAY);});
+      if(bk.ends.indexOf(evs[i-1].name)>=0){
+       var k=i;while(k<n-1&&bk.ends.indexOf(evs[k].name)<0)k++;
+       var out=pv.dep+(evs[k].arrT-evs[i-1].depT);
+       (runs['#'+bk.id]||[]).forEach(function(r){if(r.cardIdx!==cd.cardIdx&&r.dir!==bk.dir&&pv.dep<r.arr+HEADWAY&&out+HEADWAY>r.dep)bw=Math.max(bw,r.arr-pv.dep+HEADWAY);});
+      }
+      if(bw>0&&startShift-cd.delay+hold.reduce(function(a,b){return a+b},0)+bw<=3600){var h2=i-1;while(h2>0&&ADJ.indexOf(evs[h2].name)<0)h2--;if(h2<=0){startShift+=bw;noCut=0;}else{hold[h2]+=bw;noCut=Math.min(noCut,h2);}retry=true;continue;}
+      if(bw>0)short=true;
+     }
+     var turnback=ev.first&&prevEnd&&prevEnd.name===ev.name;
+     var cands=getCandidateTracks(ev.name,{line:ev.line,dir:ev.dir,isBranch:ev.isBranch,fromName:ev.fromName,
+      depOut:ev.depOut,depIn:ev.depIn,isFirst:ev.isFirst,isLast:(ev.end&&ev.isLastLeg),isPass:ev.isPass});
+     var nx=evs[i+1]||(turnExt&&cd.legs[lg.leg+1]&&cd.legs[lg.leg+1].events[1]);
+     if(ev.name==='高根'&&nx&&nx.name==='市役所前') cands=cands.filter(function(t){return t!==1&&t!==4});
+     if(ev.minDep && ev.name==='品山') cands=[ev.dir==='up'?4:1];
+     if(turnback){cands=[prevEnd.track];lockStart=prevEnd.arrT-pre;}
+     var pickedTrk=null;
+     for(var c=0;c<cands.length;c++){if(freeAt(ev.name,cands[c],lockStart,lockEnd,cd.cardIdx)){pickedTrk=cands[c];break;}}
+     var warn=false;
+     if(pickedTrk===null){
+      var wait=waitFor(ev.name,cands,lockStart,lockEnd,cd.cardIdx);
+      var total=startShift-cd.delay+hold.reduce(function(a,b){return a+b},0)+wait;
+      if(!force&&wait>0&&total<=3600){
+       var j=i-1;while(j>0&&ADJ.indexOf(evs[j].name)<0)j--;
+       if(j<=0){startShift+=wait;noCut=0;}else{hold[j]+=wait;noCut=Math.min(noCut,j);}
+       retry=true;
+      }else{pickedTrk=cands[0];warn=true;}
+     }
+     if(!retry){tmp.push({ex:ex,short:short,cut:cut,arr:arr,dep:dep,track:pickedTrk,warn:warn,s:lockStart,e:lockEnd});shift+=hold[i]+ex-cut;}
+    }
+    if(!retry)plan=tmp;
+    else if(iter>=298)force=true;
+   }
+   var shiftEnd=startShift;
+   evs.forEach(function(ev,i){
+    var p=plan[i];
+    ev.arrT=ev.first?p.dep:p.arr;ev.depT=p.dep;ev.track=p.track;ev.warn=p.warn;
+    ev.waitSec=hold[i]+p.ex-p.cut+(i===0?startShift-cd.delay:0);
+    if(hold[i]>0&&ev.isPass){ev.stop=true;ev.isPass=false;}
+    shiftEnd+=hold[i]+p.ex-p.cut;
+    if(ev.minDep){ev.taihi=true;ev.stop=true;ev.isPass=false;}
+    if(p.warn)cd.warns.push((lg.leg+1)+'本目 '+ev.name+'駅（'+ft(p.arr)+'）の番線を確保できず'+p.track+'番線へ仮割当');
+    if(p.short)cd.warns.push((lg.leg+1)+'本目 '+ev.name+'駅（'+ft(p.arr)+'）の手前で列車間隔40秒を確保できず');
+    if(i>0){var key=evs[i-1].name+'>'+ev.name;(runs[key]=runs[key]||[]).push({dep:plan[i-1].dep,arr:p.arr,cardIdx:cd.cardIdx});}
+    addLock(ev.name,p.track,p.s,p.e,cd.cardIdx,lg.leg);
+   });
+   var ent=null;evs.forEach(function(ev,i){if(!i)return;var b=blockOf(evs[i-1].name,ev.name);if(!b)return;if(ent===null)ent=plan[i-1].dep;if(b.ends.indexOf(ev.name)>=0||i===evs.length-1){(runs['#'+b.id]=runs['#'+b.id]||[]).push({dep:ent,arr:plan[i].arr,dir:b.dir,cardIdx:cd.cardIdx});ent=null;}});
+   cd.delay=shiftEnd;
+  });
+  var again=false;
+  pairs.forEach(function(p){var need=p.y.depT+HEADWAY;if(p.y.arrT>=p.x.arrT&&p.x.depT<need){p.x.minDep=Math.max(p.x.minDep,need);again=true;}});
+  if(!again)break;
+ }
+ noFollow.forEach(function(A){A.cd.warns.push((A.lg.leg+1)+'本目 '+A.cd.forceAt+'駅：後続の編成がないため退避なし');});
+ pairs.forEach(function(p){if(p.x.depT<p.y.depT+HEADWAY)p.A.cd.warns.push((p.A.lg.leg+1)+'本目 '+p.x.name+'駅で退避を確保できず');});
+}
+
+function formatCard(cd){
+ if(cd.error)return cd.error;
+ var w=Math.max.apply(null,cd.seq.map(function(x){return x.name.length}))+1;
+ var out=[];
+ out.push('【'+cd.no+'】'+cd.tlabel+' '+cd.routeLabel+'（'+cd.pwr+'）');
+ out.push('牽引定数：'+cd.tow+'（'+cd.veh+'・'+cd.cars+'両）');
+ out.push('速度種別：'+(cd.anyPass?'通':'停')+'電'+cd.sp);
+ out.push('運転士：'+cd.drv+' 車掌：'+cd.cnd);
+ if(cd.depOut!=='なし'){out.push('');out=out.concat(depotLines(cd.depOut,true,cd.seq,cd.startT));}
+ var lastSq=cd.seq,endT=0;
+ cd.legs.forEach(function(lg){
+  out.push('');
+  out.push('■ '+(lg.leg+1)+'本目 '+lg.sq[0].name+'→'+lg.sq[lg.sq.length-1].name+'（'+(lg.dir==='up'?'上り':'下り')+'）');
+  out.push(pad('停車場',w)+' 着       発       番線');
+  lg.events.forEach(function(ev){
+   var lab=' '+(ev.nt?'非採時':'採時');
+   var trkStr=' '+ev.track+'番線'+(ev.warn?'⚠':'');
+   var l1;
+   if(ev.first)l1=pad(ev.name,w)+'          '+ft(ev.depT);
+   else if(ev.end)l1=pad(ev.name,w)+' '+ft(ev.arrT)+'         ';
+   else if(ev.stop)l1=pad(ev.name,w)+' '+ft(ev.arrT)+' '+ft(ev.depT);
+   else l1=pad(ev.name,w)+'    レ             ';
+   out.push(l1+trkStr+lab+(ev.taihi?' 退避':'')+(ev.waitSec?' '+adjLabel(ev.waitSec):''));
+  });
+  lastSq=lg.sq;endT=lg.events[lg.events.length-1].depT;
+ });
+ if(cd.depIn!=='なし'){out.push('');out=out.concat(depotLines(cd.depIn,false,lastSq,endT));}
+ var notes=[];
+ memos(rows.children[cd.cardIdx]).forEach(function(m){m.split(/\r?\n/).forEach(function(line){var t=line.trim().replace(/^[・\s]+/,'');if(t)notes.push('・'+t);});});
+ out.push('');out.push('・特記事項');
+ var hasAny=false;
+ if(cd.hasTypeChange){out.push('・'+cd.chs+'駅にて'+cd.type+'→'+cd.cht+'に種別変更。');hasAny=true;}
+ cd.warns.forEach(function(wn){out.push('・⚠'+wn);hasAny=true;});
+ notes.forEach(function(n){out.push(n);hasAny=true;});
+ if(!hasAny)out.push('・特になし');
+ return out.join('\n');
+}
+
+var outEl=document.getElementById('out'),msg=document.getElementById('msg');
+function gen(){
+ outEl.innerHTML='';
+ if(!rows.children.length){outEl.innerHTML='<p class="empty">編成がありません。「編成を追加」を押してください。</p>';return}
+ var allCards=Array.prototype.slice.call(rows.children);
+ var cardsData=allCards.map(function(c,i){return simulateCardData(c,i);});
+ assignAllPlatforms(cardsData);
+ var totalWarns=0;
+ cardsData.forEach(function(cd){if(cd.warns)totalWarns+=cd.warns.length;});
+ if(totalWarns>0){
+  var wb=document.createElement('div');wb.className='warn-box';
+  wb.textContent='⚠ 番線重複により仮割当が発生しました（合計 '+totalWarns+' 件）。各編成の特記事項を確認してください。';
+  outEl.appendChild(wb);
+ }
+ var all=document.createElement('button');all.type='button';all.className='btn ghost';all.style.marginBottom='10px';
+ function anyOpen(){return allCards.some(function(c){return c.dataset.outClosed!=='1'})}
+ all.textContent=anyOpen()?'時刻表をすべて閉じる':'時刻表をすべて開く';
+ all.onclick=function(){var close=anyOpen();allCards.forEach(function(c){c.dataset.outClosed=close?'1':''});fold(outEl,gen);};
+ outEl.appendChild(all);
+ cardsData.forEach(function(cd,i){
+  var txt=formatCard(cd),box=document.createElement('div');
+  var h=document.createElement('div');h.className='ph';
+  h.innerHTML='<span>編成 '+(i+1)+'</span>';
+  var bt=document.createElement('button');bt.type='button';bt.className='btn ghost';bt.textContent='この時刻表をコピー';
+  bt.onclick=function(){copy(txt,'編成 '+(i+1)+'をコピーしました')};
+  var card=allCards[i],tg=document.createElement('button');tg.type='button';tg.className='btn ghost otg';
+  var pre=document.createElement('pre');pre.textContent=txt;
+  setOut(tg,pre,card.dataset.outClosed==='1');
+  tg.onclick=function(){var close=!pre.hidden;card.dataset.outClosed=close?'1':'';fold(box,function(){setOut(tg,pre,close)});};
+  var btns=document.createElement('span');btns.style.cssText='display:flex;gap:8px';btns.appendChild(tg);btns.appendChild(bt);h.appendChild(btns);
+  box.appendChild(h);box.appendChild(pre);outEl.appendChild(box);
+ });
+}
+function copy(text,okLabel){
+ function done(ok){msg.textContent=ok?(okLabel||'コピーしました'):'コピーできませんでした。文字を選択してコピーしてください。';setTimeout(function(){msg.textContent=''},2500)}
+ var ta=document.createElement('textarea');ta.value=text;ta.style.position='fixed';ta.style.opacity='0';document.body.appendChild(ta);ta.select();var ok=false;try{ok=document.execCommand('copy')}catch(e){}document.body.removeChild(ta);done(ok);
+}
+function copyAll(){gen();var pres=outEl.querySelectorAll('pre');if(!pres.length)return;copy(Array.prototype.map.call(pres,function(p){return p.textContent}).join('\n\n'),'すべてコピーしました');}
+function copyCard(idx){gen();var pres=outEl.querySelectorAll('pre');if(idx<0||idx>=pres.length){msg.textContent='編成 '+(idx+1)+' はありません';setTimeout(function(){msg.textContent=''},2000);return;}copy(pres[idx].textContent,'編成 '+(idx+1)+'をコピーしました');}
+var CARD_KEYS=['pwr','veh','cars','tow','trn','base','spl','spn','depOut','depIn','drv','cnd','type','from','to','hh','mm','ss','rt','tk','chs','cht'];
+function snapCard(c){
+ var f={};CARD_KEYS.forEach(function(k){var a=c.querySelector('.'+k);f[k]=[a.value,a.disabled];});
+ return {lines:lcs(c).map(function(x){return [x.value,x.checked,x.disabled]}),fields:f,stops:c.dataset.stops||'[]',memo:c.dataset.memo||'[]'};
+}
+function applyCard(dst,d){
+ d.lines.forEach(function(l){var y=lc(dst,l[0]);if(y){y.checked=l[1];y.disabled=l[2]}});
+ refreshSt(dst,false);
+ CARD_KEYS.forEach(function(k){var b=dst.querySelector('.'+k),v=d.fields[k];if(b&&v){b.value=v[0];b.disabled=v[1];}});
+ dst.dataset.stops=d.stops;dst.dataset.memo=d.memo||'[]';stopBar(dst);
+}
+function dupRow(idx){
+ var src=rows.children[idx];
+ if(!src){msg.textContent='編成 '+(idx+1)+' はありません';return}
+ addRow();
+ var dst=rows.lastElementChild;
+ applyCard(dst,snapCard(src));
+ syncVehicleCars(dst);gen();scheduleSync();
+ msg.textContent='編成 '+(idx+1)+' を複製して編成 '+rows.children.length+' を追加しました';
+ setTimeout(function(){msg.textContent=''},2000);
+}
+function renum(){Array.prototype.slice.call(rows.children).forEach(function(c,i){c.querySelector('.lbl').textContent='編成 '+(i+1);var n=c.querySelector('.num');if(n.dataset.auto==='1')n.value=p2(i+1);});}
+rows.addEventListener('change',scheduleSync);
+rows.addEventListener('input',function(e){
+ var k=e.target.classList;
+ if(k.contains('num')){e.target.dataset.auto='0';e.target.value=e.target.value.toUpperCase().replace(/[^A-Z0-9]/g,'');}
+ if(k.contains('spn'))e.target.value=e.target.value.replace(/[^0-9]/g,'');
+ scheduleSync();
+});
+noteBox.addEventListener('input',scheduleSync);
+noteBox.addEventListener('change',scheduleSync);
+document.getElementById('add').onclick=function(){addRow();gen();scheduleSync();};
+document.getElementById('gen').onclick=gen;
+document.getElementById('copyall').onclick=copyAll;
+
+// ===== 停車駅設定 =====
+var stopOv=document.createElement('div');stopOv.className='stopov';stopOv.hidden=true;
+stopOv.innerHTML='<div class="stopbox" role="dialog" aria-modal="true" aria-label="停車駅設定"><div class="stophead"><h3>停車駅設定</h3><button type="button" class="stopx" aria-label="閉じる">×</button></div><div class="stoplist"></div><div class="stopprev" aria-live="polite"></div><button type="button" class="btn ok">確認</button></div>';
+document.body.appendChild(stopOv);
+var stopCard=null,stopSel=[];
+function routeNames(c){return uniq(getChain(c).map(function(x){return x.name}))}
+function isManual(c){var chs=c.querySelector('.chs').value;return !!(MANUAL[c.querySelector('.type').value]||(chs!=='なし'&&MANUAL[c.querySelector('.cht').value]))}
+function isDown(c){var a=routeNames(c);return a.indexOf(c.querySelector('.from').value)>a.indexOf(c.querySelector('.to').value)}
+function stopText(c,sel){
+ var up=routeNames(c).filter(function(n){return sel.indexOf(n)>=0});
+ if(!up.length)return '選択なし（全駅通過）';
+ var down=isDown(c),u='上り：'+up.join('、'),d='下り：'+up.slice().reverse().join('、');
+ if(+c.querySelector('.rt').value===1)return down?d:u;
+ return down?d+'\n'+u:u+'\n'+d;
+}
+function stopBar(c){
+ var b=c.querySelector('.stopbar');
+ if(!b){b=document.createElement('div');b.className='stopbar';b.innerHTML='<button type="button" class="btn ghost stopedit">停車駅設定</button><span></span>';c.appendChild(b);}
+ b.hidden=!isManual(c);
+ b.querySelector('span').textContent='停車駅\n'+stopText(c,picked(c));
+}
+function openStops(c){
+ stopCard=c;stopSel=picked(c);
+ var list=stopOv.querySelector('.stoplist'),prev=stopOv.querySelector('.stopprev');list.innerHTML='';
+ var show=function(){prev.textContent=stopText(c,stopSel)};
+ (isDown(c)?routeNames(c).reverse():routeNames(c)).forEach(function(n){
+  var b=document.createElement('button');b.type='button';b.textContent=n;b.setAttribute('aria-pressed',stopSel.indexOf(n)>=0);
+  b.onclick=function(){var i=stopSel.indexOf(n);if(i<0)stopSel.push(n);else stopSel.splice(i,1);b.setAttribute('aria-pressed',i<0);show();};
+  list.appendChild(b);
+ });
+ show();if(document.activeElement)document.activeElement.blur();
+ stopOv.hidden=false;document.body.style.overflow='hidden';list.scrollTop=0;
+}
+stopOv.querySelector('.stopx').onclick=function(){stopOv.hidden=true;document.body.style.overflow='';};
+stopOv.querySelector('.ok').onclick=function(){
+ stopCard.dataset.stops=JSON.stringify(stopSel);stopOv.hidden=true;document.body.style.overflow='';
+ stopBar(stopCard);gen();scheduleSync();
+};
+rows.addEventListener('change',function(e){
+ var c=e.target.closest('.card');if(!c)return;var k=e.target.classList;
+ stopBar(c);
+ if((k.contains('type')||k.contains('cht')||k.contains('chs'))&&isManual(c)&&document.getElementById('swStop').checked)openStops(c);
+});
+rows.addEventListener('click',function(e){
+ if(!e.target.classList.contains('swap'))return;
+ var c=e.target.closest('.card'),f=c.querySelector('.from'),t=c.querySelector('.to'),v=f.value;
+ f.value=t.value;t.value=v;stopBar(c);gen();scheduleSync();
+});
+rows.addEventListener('click',function(e){if(e.target.classList.contains('stopedit'))openStops(e.target.closest('.card'))});
+
+var pendingCardNum=null,pendingTimer=null;
+document.addEventListener('keydown',function(e){
+ if(e.ctrlKey||e.metaKey||e.altKey||e.isComposing||!stopOv.hidden)return;
+ var el=document.activeElement;
+ if(el&&(el.tagName==='INPUT'||el.tagName==='TEXTAREA'||el.tagName==='SELECT'||el.isContentEditable))return;
+ var key=e.key.toLowerCase();
+ if(/^[1-9]$/.test(key)){pendingCardNum=parseInt(key,10);clearTimeout(pendingTimer);msg.textContent='編成 '+pendingCardNum+' を選択中（Cでコピー／Hで複製）';pendingTimer=setTimeout(function(){pendingCardNum=null;msg.textContent='';},1200);return;}
+ if(key==='h'&&pendingCardNum!==null){e.preventDefault();var di=pendingCardNum-1;pendingCardNum=null;clearTimeout(pendingTimer);dupRow(di);return;}
+ if(key==='c'){e.preventDefault();if(pendingCardNum!==null){var idx=pendingCardNum-1;pendingCardNum=null;clearTimeout(pendingTimer);copyCard(idx);}else{copyAll();}return;}
+ if(key==='d'){e.preventDefault();pendingCardNum=null;clearTimeout(pendingTimer);gen();msg.textContent='時刻表を作成しました';setTimeout(function(){msg.textContent='';},1800);return;}
+ if(key==='f'){e.preventDefault();pendingCardNum=null;clearTimeout(pendingTimer);addRow();gen();scheduleSync();msg.textContent='編成を追加しました';setTimeout(function(){msg.textContent='';},1800);return;}
+});
+
+// ===== 操作設定 =====
+['swAuto','swStop'].forEach(function(id){
+ var el=document.getElementById(id);
+ try{var v=localStorage.getItem('takane_'+id);if(v!==null)el.checked=v==='1';}catch(e){}
+ el.addEventListener('change',function(){try{localStorage.setItem('takane_'+id,el.checked?'1':'0');}catch(e){}});
+});
+function autoGen(){if(document.getElementById('swAuto').checked&&stopOv.hidden)gen();}
+document.getElementById('tab-create').addEventListener('change',autoGen);
+
+// ===== 行路保存 =====
+var memStore={};
+function load(k){try{var v=localStorage.getItem(k);if(v)return JSON.parse(v);}catch(e){}return memStore[k]||null;}
+function store(k,v){memStore[k]=v;try{localStorage.setItem(k,JSON.stringify(v));return true;}catch(e){return false;}}
+var DEFAULT_ROUTES=[
+ {
+  "name":"1001T 高根港線（高岡→高根港・普通）",
+  "data":{
+   "lines":[["高根港線",true,false],["東支線",false,false]],
+   "fields":{
+    "pwr":["電",false],
+    "veh":["02系 1000番台（TK01・TK09）",false],
+    "cars":["6",false],
+    "tow":["3M3T",true],
+    "num":["01",false],
+    "trn":["1001T",false],
+    "base":["高岡(T)",false],
+    "spl":["A",false],
+    "spn":["12",false],
+    "depOut":["なし",false],
+    "depIn":["なし",false],
+    "drv":["",false],
+    "cnd":["",false],
+    "type":["普通",false],
+    "from":["高岡",false],
+    "to":["高根港",false],
+    "hh":["10",false],
+    "mm":["0",false],
+    "ss":["0",false],
+    "rt":["1",false],
+    "tk":["あり",false],
+    "chs":["なし",false],
+    "cht":["普通",false]
+   },
+   "stops":"[]"
+  }
+ }
+];
+function routes(){var a=load('takane_routes_shared');return Array.isArray(a)?a:DEFAULT_ROUTES.slice();}
+function saveRoutes(a){return store('takane_routes_shared',a);}
+function fv(data,k,def){var f=(data&&data.fields&&data.fields[k])?data.fields[k][0]:undefined;return f!==undefined&&f!==''?f:def;}
+function routeLinesLabel(data){
+ var ls=(data&&data.lines)||[];
+ var names=ls.filter(function(x){return x[1];}).map(function(x){return x[0];});
+ return names.length?names.join('⇒'):'高根港線';
+}
+function routeSummary(r,ov){
+ var d=r.data||{};
+ var hh=fv(d,'hh','00'),num=fmtUnit(ov&&ov.num!==undefined?ov.num:fv(d,'num','01'));
+ var baseKey=ov&&ov.base!==undefined?ov.base:fv(d,'base','高岡(T)');
+ var retsu=p2(+hh||0)+num+(BASES[baseKey]||'');
+ var rtVal=+(fv(d,'rt','1'))||1;
+ var rtLabel=(rtVal===1)?'1行路（片道）':(rtVal/2)+'往復（'+rtVal+'行路）';
+ var veh=ov&&ov.veh!==undefined?ov.veh:fv(d,'veh','02系 1000番台（TK01・TK09）');
+ var cars=ov&&ov.cars!==undefined?ov.cars:fv(d,'cars','6');
+ var tow=getTow(veh,cars)||fv(d,'tow','3M3T');
+ var trn=fv(d,'trn','—')||'—';
+ var pwr=ov&&ov.pwr!==undefined?ov.pwr:fv(d,'pwr','電');
+ var spl=ov&&ov.spl!==undefined?ov.spl:fv(d,'spl','A');
+ var spn=ov&&ov.spn!==undefined?ov.spn:fv(d,'spn','12');
+ var stopsArr=[];try{stopsArr=JSON.parse(d.stops||'[]');}catch(e){}
+ var speedType=(stopsArr.length?'通':'停')+pwr+spl+spn;
+ var fromSt=fv(d,'from','—'),toSt=fv(d,'to','—');
+ var tkVal=fv(d,'tk','あり');
+ var taihiLabel=(tkVal==='なし')?'退避設定なし':'退避設定あり（'+(tkVal==='あり'?'自動':tkVal+'退避')+'）';
+ var chs=fv(d,'chs','なし'),cht=fv(d,'cht',fv(d,'type','普通'));
+ var hasCh=(chs!=='なし'&&cht!==fv(d,'type','普通'));
+ var chLabel=hasCh?'種別変更設定あり（'+chs+'：'+fv(d,'type','普通')+'→'+cht+'）':'種別変更設定なし';
+ return [
+  '【'+retsu+'】'+routeLinesLabel(d),
+  rtLabel+' '+tow+'（'+veh+'・'+cars+'両） 列番（控）：'+trn+' '+speedType,
+  '行路['+fromSt+'⇒'+toSt+']',
+  taihiLabel+' ／ '+chLabel
+ ].join('\n');
+}
+function applyVehicleOverride(dst,d,ov){
+ var veh=ov.veh||fv(d,'veh','02系 1000番台（TK01・TK09）');
+ var cars=ov.cars||fv(d,'cars','6');
+ var pwr=ov.pwr||fv(d,'pwr','電');
+ var spl=ov.spl||fv(d,'spl','A');
+ var spn=ov.spn!==undefined?ov.spn:fv(d,'spn','');
+ var base=ov.base!==undefined?ov.base:fv(d,'base','高岡(T)');
+ var num=ov.num!==undefined?ov.num:fv(d,'num','01');
+ if(dst.querySelector('.veh'))dst.querySelector('.veh').value=veh;
+ if(dst.querySelector('.cars'))dst.querySelector('.cars').value=cars;
+ if(dst.querySelector('.pwr'))dst.querySelector('.pwr').value=pwr;
+ if(dst.querySelector('.spl'))dst.querySelector('.spl').value=spl;
+ if(dst.querySelector('.spn'))dst.querySelector('.spn').value=spn;
+ if(dst.querySelector('.base'))dst.querySelector('.base').value=base;
+ if(dst.querySelector('.num')){dst.querySelector('.num').value=num;dst.querySelector('.num').dataset.auto='0';}
+ syncVehicleCars(dst);
+}
+function renderRoutes(){
+ var box=document.getElementById('routeList'),a=routes();box.textContent='';
+ if(!a.length){box.textContent='保存された行路はありません。編成の「保存」ボタンで追加できます。';return;}
+ a.forEach(function(r,i){
+  var d=r.data||{};
+  var ov={
+   veh:fv(d,'veh','02系 1000番台（TK01・TK09）'),
+   cars:fv(d,'cars','6'),
+   pwr:fv(d,'pwr','電'),
+   spl:fv(d,'spl','A'),
+   spn:fv(d,'spn','12'),
+   base:fv(d,'base','高岡(T)'),
+   num:fv(d,'num','01')
+  };
+  var row=document.createElement('div');row.className='route';
+  var top=document.createElement('div');top.className='route-top';
+  var n=document.createElement('input');n.value=r.name;n.setAttribute('aria-label','保存名');
+  n.onchange=function(){var b=routes();b[i].name=n.value;saveRoutes(b);scheduleSync();};
+  var use=document.createElement('button');use.type='button';use.className='btn';use.textContent='呼び出す';
+  use.onclick=function(){
+   addRow();
+   var dst=rows.lastElementChild;
+   applyCard(dst,r.data);
+   applyVehicleOverride(dst,r.data,ov);
+   document.querySelector('[data-tab="tab-create"]').click();
+   gen();
+   scheduleSync();
+  };
+  var del=document.createElement('button');del.type='button';del.className='btn ghost';del.textContent='削除';
+  del.onclick=function(){var b=routes();b.splice(i,1);saveRoutes(b);renderRoutes();clearTimeout(syncTimer);pushSyncNow();};
+  top.appendChild(n);top.appendChild(use);top.appendChild(del);
+
+  var meta=document.createElement('div');meta.className='route-meta';
+  meta.textContent=routeSummary(r,ov);
+
+  var vehBar=document.createElement('div');vehBar.className='route-veh-ov';
+  vehBar.innerHTML='<span>車両情報変更：</span>';
+  var selVeh=document.createElement('select');selVeh.innerHTML=opt(Object.keys(VEH),ov.veh);selVeh.setAttribute('aria-label','車種');
+  var selCars=document.createElement('select');selCars.innerHTML=opt(['2','4','6'],ov.cars);selCars.setAttribute('aria-label','両数');
+  var selPwr=document.createElement('select');selPwr.innerHTML=optObj(POWER_OPTS,ov.pwr);selPwr.setAttribute('aria-label','動力形式');
+  var selSpl=document.createElement('select');selSpl.innerHTML=optObj(SPL_OPTS,ov.spl);selSpl.setAttribute('aria-label','速度記号');
+  var inpSpn=document.createElement('input');inpSpn.value=ov.spn;inpSpn.placeholder='速度数字';inpSpn.maxLength=2;inpSpn.setAttribute('aria-label','速度記号数字');
+  var inpNum=document.createElement('input');inpNum.value=ov.num;inpNum.placeholder='編成番号';inpNum.maxLength=6;inpNum.setAttribute('aria-label','編成番号');
+  var selBase=document.createElement('select');selBase.innerHTML=opt(Object.keys(BASES),ov.base);selBase.setAttribute('aria-label','所属基地');
+  function syncOv(){
+   ov.veh=selVeh.value;ov.cars=selCars.value;ov.pwr=selPwr.value;ov.spl=selSpl.value;
+   ov.spn=inpSpn.value.replace(/[^0-9]/g,'');inpSpn.value=ov.spn;
+   ov.num=inpNum.value.toUpperCase().replace(/[^A-Z0-9]/g,'');inpNum.value=ov.num;
+   ov.base=selBase.value;
+   meta.textContent=routeSummary(r,ov);
+  }
+  [selVeh,selCars,selPwr,selSpl,selBase].forEach(function(el){el.onchange=syncOv;});
+  [inpSpn,inpNum].forEach(function(el){el.oninput=syncOv;});
+  vehBar.appendChild(selVeh);vehBar.appendChild(selCars);vehBar.appendChild(selPwr);
+  vehBar.appendChild(selSpl);vehBar.appendChild(inpSpn);vehBar.appendChild(inpNum);vehBar.appendChild(selBase);
+
+  row.appendChild(top);row.appendChild(meta);row.appendChild(vehBar);box.appendChild(row);
+ });
+}
+rows.addEventListener('click',function(e){
+ if(!e.target.classList.contains('save'))return;
+ var c=e.target.closest('.card'),v=function(k){return c.querySelector('.'+k).value},a=routes();
+ var hh=v('hh'),num=fmtUnit(v('num')),base=v('base');
+ var retsu=p2(+hh||0)+num+(BASES[base]||'');
+ var lineNames=lcs(c).filter(function(x){return x.checked;}).map(function(x){return x.value;});
+ var label='【'+retsu+'】'+(lineNames.length?lineNames.join('⇒'):'高根港線');
+ a.push({name:label,data:snapCard(c)});
+ var ok=saveRoutes(a);renderRoutes();scheduleSync();
+ e.target.textContent=ok?'保存しました':'一時保存のみ';setTimeout(function(){e.target.textContent='保存';},1800);
+});
+
+// ===== 開閉アニメーション・特記事項 =====
+function fold(el,apply){
+ var from=el.offsetHeight;apply();var to=el.offsetHeight;
+ if(!el.animate||matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+ el.animate([{height:from+'px',overflow:'hidden',boxSizing:'border-box',opacity:.55},{height:to+'px',overflow:'hidden',boxSizing:'border-box',opacity:1}],{duration:320,easing:'cubic-bezier(.2,.8,.2,1)'});
+}
+function setOut(btn,pre,closed){pre.hidden=closed;btn.textContent=closed?'▼ 開く':'▲ 閉じる';btn.setAttribute('aria-expanded',String(!closed));}
+function memos(c){try{return JSON.parse((c&&c.dataset.memo)||'[]')}catch(e){return []}}
+function renderNotes(){
+ var list=document.getElementById('noteList');list.innerHTML='';
+ Array.prototype.forEach.call(rows.children,function(c,i){
+  memos(c).forEach(function(m,k){
+   var d=document.createElement('div');d.style.cssText='display:flex;gap:8px;align-items:center;margin-top:8px;font-size:13px';
+   var t=document.createElement('span');t.style.cssText='flex:1;white-space:pre-wrap;overflow-wrap:anywhere';t.textContent='編成 '+(i+1)+'：'+m;
+   var x=document.createElement('button');x.type='button';x.className='btn ghost';x.textContent='取消';
+   x.onclick=function(){var a=memos(c);a.splice(k,1);c.dataset.memo=JSON.stringify(a);renderNotes();gen();scheduleSync();};
+   d.appendChild(t);d.appendChild(x);list.appendChild(d);
+  });
+ });
+}
+document.getElementById('noteSend').onclick=function(){
+ var note=noteBox.querySelector('.note'),st=document.getElementById('noteMsg'),text=note.value.trim();
+ var checked=Array.prototype.slice.call(noteBox.querySelectorAll('.nt-chk:checked'));
+ if(!text||!checked.length){st.textContent=text?'送信する編成を選んでください':'内容を入力してください';return;}
+ var names=checked.map(function(cb){var i=+cb.dataset.idx,c=rows.children[i],a=memos(c);a.push(text);c.dataset.memo=JSON.stringify(a);cb.checked=false;return '編成 '+(i+1);});
+ note.value='';st.textContent=names.join('・')+' に送信しました';
+ renderNotes();gen();scheduleSync();
+};
+
+// ===== Supabase 自動同期（ルームID：takane-main） =====
+var SUPABASE_URL='https://hnopcugpswmcweclcnca.supabase.co';
+var SUPABASE_ANON_KEY='sb_publishable_081-F9A-1j75DfGaxePpuA_CdkFvv2o';
+var SYNC_ROOM_ID='takane-main';
+
+var sbClient=(window.supabase&&SUPABASE_URL.indexOf('YOUR-')!==0)
+ ?window.supabase.createClient(SUPABASE_URL,SUPABASE_ANON_KEY,{global:{fetch:function(u,o){
+  o=Object.assign({},o);
+  if(o.headers){var h={};new Headers(o.headers).forEach(function(v,k){h[k]=v;});o.headers=h;}
+  delete o.signal;
+  return window.fetch(u,o);
+}}})
+ :null;
+
+var syncTimer=null,applyingRemote=false,lastSyncedAt=0,lastSentJson='',sentTs={},lastEditAt=0,heldRow=null,holdTimer=null;
+['input','change','click','keydown'].forEach(function(t){
+ document.getElementById('tab-create').addEventListener(t,function(){lastEditAt=Date.now();},true);
+});
+function isBusy(){
+ var a=document.activeElement;
+ return Date.now()-lastEditAt<4000||!!(a&&a.closest&&a.closest('#tab-create')&&a.matches('input:not([type=checkbox]),textarea,select'))||!stopOv.hidden;
+}
+function holdRemote(row){
+ heldRow=row;clearTimeout(holdTimer);
+ holdTimer=setTimeout(function(){var r=heldRow;heldRow=null;if(r)applyRemotePayload(r);},1500);
+}
+function stable(v){return JSON.stringify(v,function(k,x){if(x&&typeof x==='object'&&!Array.isArray(x)){var o={};Object.keys(x).sort().forEach(function(n){o[n]=x[n]});return o;}return x;});}
+function getNoteTargetsState(){var arr=[];noteBox.querySelectorAll('.nt-chk').forEach(function(cb){arr.push(!!cb.checked);});return arr;}
+function applyNoteTargetsState(arr){if(!Array.isArray(arr))return;noteBox.querySelectorAll('.nt-chk').forEach(function(cb,i){if(arr[i]!==undefined)cb.checked=!!arr[i];});}
+function snapshotAllCards(){return Array.prototype.slice.call(rows.children).map(function(c){return snapCard(c);});}
+function applyAllCardsSnapshot(list){
+ if(!Array.isArray(list))return;
+ while(rows.children.length>list.length)rows.lastElementChild.remove();
+ while(rows.children.length<list.length)addRow();
+ list.forEach(function(d,i){applyCard(rows.children[i],d);syncVehicleCars(rows.children[i]);});
+ renum();syncNoteTargets();
+}
+function applyRemotePayload(row){
+ if(!row)return;
+ var ts=row.updated_at?Date.parse(row.updated_at):0;
+ if(sentTs[ts])return;
+ if(isBusy()){holdRemote(row);return;}
+ var sig=stable({r:row.routes||[],n:row.note_text||'',t:row.note_targets||[],c:row.cards_snapshot||[]});
+ if(sig===lastSentJson)return;
+ if(ts&&lastSyncedAt&&ts<lastSyncedAt-5000)return;
+ lastSyncedAt=Math.max(lastSyncedAt,ts||Date.now());
+ applyingRemote=true;
+ try{
+  if(Array.isArray(row.routes)){saveRoutes(row.routes);renderRoutes();}
+  var noteEl=noteBox.querySelector('.note');
+  if(noteEl&&typeof row.note_text==='string'&&noteEl.value!==row.note_text){noteEl.value=row.note_text;}
+  if(Array.isArray(row.cards_snapshot)){applyAllCardsSnapshot(row.cards_snapshot);}
+  applyNoteTargetsState(row.note_targets);
+  gen();
+ }finally{applyingRemote=false;}
+}
+function pushSyncNow(){
+ if(!sbClient||applyingRemote)return;
+ var nowMs=Date.now(),iso=new Date(nowMs).toISOString();
+ lastSyncedAt=Math.max(lastSyncedAt,nowMs);
+ var noteEl=noteBox.querySelector('.note');
+ var curRoutes=routes(),curCards=snapshotAllCards(),curTargets=getNoteTargetsState(),curNote=noteEl?noteEl.value:'';
+ lastSentJson=stable({r:curRoutes,n:curNote,t:curTargets,c:curCards});
+ sentTs[nowMs]=1;heldRow=null;
+ sbClient.from('tokai_sync').upsert({
+  room_id:SYNC_ROOM_ID,routes:curRoutes,note_text:curNote,note_targets:curTargets,cards_snapshot:curCards,updated_at:iso
+ },{onConflict:'room_id'}).then(function(res){
+  if(res.error)console.error('Supabase sync error:',res.error);
+ });
+}
+function scheduleSync(){
+ if(!sbClient||applyingRemote)return;
+ clearTimeout(syncTimer);syncTimer=setTimeout(pushSyncNow,800);
+}
+function initSupabaseSync(){
+ if(!sbClient)return;
+ sbClient.from('tokai_sync').select('*').eq('room_id',SYNC_ROOM_ID).maybeSingle()
+  .then(function(res){if(res.data)applyRemotePayload(res.data);});
+ sbClient.channel('takane-sync-'+SYNC_ROOM_ID)
+  .on('postgres_changes',{event:'*',schema:'public',table:'tokai_sync'},function(payload){
+   var row=payload&&(payload.new||payload.old);
+   if(!row||row.room_id!==SYNC_ROOM_ID)return;
+   applyRemotePayload(row);
+  }).subscribe();
+}
+
+gen();renderRoutes();initSupabaseSync();
+</script>
+</body>
+</html>
